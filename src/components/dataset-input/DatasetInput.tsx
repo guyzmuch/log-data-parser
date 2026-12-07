@@ -17,6 +17,7 @@ const SAMPLES = [
   { file: "apache-combined-logstash.log", label: "Apache / Nginx access log", hint: "space" },
   { file: "url-query-access-log.log", label: "Web requests with URL query parameters", hint: "pipe" },
   { file: "prometheus-same-metric.log", label: "Prometheus metrics (one metric)", hint: "key=value" },
+  { file: "customer-access-log.log", label: "Customer access log with personal data", hint: "pipe" },
 ];
 
 /** The empty state: open a file, drop one, paste text, or try a sample. */

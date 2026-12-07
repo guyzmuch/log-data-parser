@@ -229,7 +229,23 @@ Columns marked "may contain JSON" in the parsing rule: JSON inside text, nested 
 shown as sub-rows / nested table / joined, CSV export of each. Design, decisions and implementation notes in
 [JSON_PARSING.md](./JSON_PARSING.md). Implemented, to be validated by hand before writing tests.
 
-## 2. Sequencing notes
+### Phase P — Anonymization — done
+Replace personal data with consistent fake values, at parse time, so an export can be given to an AI tool (see Anonymization in CONTEXT.md).
+- Core (`src/core/anonymization/`): `createAnonymizer` (seeded, remembers its mappings), `fakeData` (combinable lists), `sensitiveText` (emails / IPv4 / IPv6 / "+" phones inside text), `detectSensitiveColumn`, and `buildRecords`, which the store now uses instead of `applyDerivedFields`: anonymize base → derive → anonymize derived. The store keeps the parsed `baseRecords` with their real values, so a column can be un-anonymized without re-parsing.
+- Profile: `DisplayConfig.anonymizedFields` (validated on load, pruned by `reconcileDisplay`).
+- UI: an **Anonymize** toolbar button and dialog (all columns, find by name, a kind per column, "Tick detected"), a "personal data" / "anonymized" chip on column headers with "Anonymize as …" / "Stop anonymizing" in the column menu, and an **Anonymize** section in the wizard whose preview shows the fake values.
+- Changing a column's anonymization drops the cell filters on it (they were made from the old values).
+- Tests: unit tests for the anonymizer, detection, `buildRecords`, the store actions, validation and reconcile; `e2e/anonymization.spec.ts`.
+
+Second round, after trying it:
+- The wizard no longer ticks detected columns: it tags them "detected", like everything else. Its JSON and Anonymize lists put the detected columns first.
+- Fake people: a row's name, username and email come from one fake person, so they match (`Anonymizer.personFor`, resolved in `buildRecords` from the row's real values). Emails moved from example domains to common webmail ones; URL-encoded emails (`%40`) are found in text.
+- The table and the wizard preview show the real value under an anonymized one ("└ real: …", `Field.real`); rows get the room for it when an anonymized column (or one derived from it) is shown. Not exported.
+- A "user"/"owner" column holding full names is detected as names, not usernames.
+- New sample `customer-access-log.log` and built-in Profile "Customer access log — anonymized".
+- Known limit: "Emails & IPs in text" only finds emails, IPs and "+"-prefixed phone numbers; a name or username written in free text (`?user=princess`) stays.
+
+
 
 - Phases A–C have no UI and should be fully unit-tested before component work starts — this is where domain-model correctness (Field-vs-Visible-Field separation, Expected Field Count semantics, boundary trim) gets locked in cheaply.
 - Phase D deliberately excludes the wizard (uses a hardcoded Profile) so it can proceed in parallel with E if desired.

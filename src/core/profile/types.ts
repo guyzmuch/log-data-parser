@@ -1,3 +1,4 @@
+import type { AnonymizationRules } from "@/core/anonymization/types";
 import type { DerivedFieldSpec } from "@/core/derived-fields/types";
 import type { ArrayMode } from "@/core/json/types";
 import type { ParsingConfig } from "@/core/parsing/types";
@@ -50,6 +51,11 @@ export interface DisplayConfig {
   /** Column widths in px the user dragged to, by Field key. A column without an entry gets an automatic width. Shared by all views. */
   columnWidths?: Record<string, number>;
   derivedFieldSelections: DerivedFieldSpec[];
+  /**
+   * Columns whose values are replaced by fake ones in the table and in exports (see Anonymization in CONTEXT.md),
+   * by Field key. Shared by all views, like Derived Fields. Absent when no column is anonymized.
+   */
+  anonymizedFields?: AnonymizationRules;
   searchState?: SearchState;
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ChatTextIcon, EyeSlashIcon } from "@phosphor-icons/react";
+import { AnonymizeButton } from "@/components/anonymize/AnonymizeDialog";
 import { ColumnsPopover } from "@/components/data-table/ColumnsPopover";
 import { useUniformColumns } from "@/components/data-table/useUniformColumns";
 import { Button } from "@/components/ui/button";
@@ -65,6 +66,7 @@ export function TableToolbar() {
         <ViewMenu />
         <HideUniformColumnsButton />
         <ColumnsPopover />
+        <AnonymizeButton />
         <ExportMenu />
       </div>
     </div>

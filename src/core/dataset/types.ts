@@ -32,6 +32,11 @@ export interface Field {
    * joined, without the JSON; the table (and the CSV export) show `marker` where the JSON was.
    */
   jsonSplit?: { before: string; after: string; marker: "{…}" | "[…]" };
+  /**
+   * Set when anonymization changed the value (see Anonymization in CONTEXT.md): the real value, shown under the fake
+   * one in the table only. Never exported; the search matches it (see matchesSearch).
+   */
+  real?: string;
 }
 
 /** One parsed line: the full set of Fields, independent of what a Profile currently displays. */

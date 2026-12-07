@@ -1,0 +1,13 @@
+timestamp|client_ip|method|url|status|duration_ms|username|full_name|email|phone|message
+2026-01-15T12:30:00.123Z|83.12.4.200|GET|https://shop.example.com/search?q=hiking+boots&page=2&sort=price_asc|200|84|clambert|Christopher Lambert|christopher.lambert@orange.fr|+33 6 12 34 56 78|search ok
+2026-01-15T12:30:01.456Z|91.168.22.7|POST|/login|401|55|princess|Matilda Grinch|princess@gmail.com|+44 7700 900123|login failed for princess@gmail.com from 91.168.22.7
+2026-01-15T12:30:02.789Z|91.168.22.7|POST|/login|200|61|princess|Matilda Grinch|princess@gmail.com|+44 7700 900123|login ok
+2026-01-15T12:30:04.012Z|2a01:e0a:1f3:4b0::12|GET|/account/verify?email=k.benali%40free.fr&token=8f3a2c|200|73|kbenali|Karim Benali|k.benali@free.fr|-|verification mail sent to k.benali@free.fr
+2026-01-15T12:30:05.345Z|83.12.4.200|POST|/cart/add?sku=BT-4471&qty=2|302|37|clambert|Christopher Lambert|christopher.lambert@orange.fr|+33 6 12 34 56 78|cart updated
+2026-01-15T12:30:06.678Z|83.12.4.200|POST|/checkout/confirm?session=a1b2c3&coupon=SAVE10|200|412|clambert|Christopher Lambert|christopher.lambert@orange.fr|+33 6 12 34 56 78|order 10045 paid, receipt sent to christopher.lambert@orange.fr
+2026-01-15T12:30:08.001Z|176.31.9.88:51234|GET|/products/4471?utm_source=google&utm_medium=cpc|200|66|smartin|Sophie Martin|sophie.martin@yahoo.fr|+33 7 98 76 54 32|product viewed
+2026-01-15T12:30:09.334Z|127.0.0.1|GET|/health|200|3|-|-|-|-|healthcheck ok
+2026-01-15T12:30:10.667Z|176.31.9.88:51234|POST|/account/address|200|88|smartin|Sophie Martin|sophie.martin@yahoo.fr|+33 7 98 76 54 32|address changed by sophie.martin@yahoo.fr
+2026-01-15T12:30:12.000Z|91.168.22.7|DELETE|/api/cart/items?sku=BT-4471&reason=out+of+stock|204|29|princess|Matilda Grinch|princess@gmail.com|+44 7700 900123|item removed
+2026-01-15T12:30:13.250Z|2a01:e0a:1f3:4b0::12|GET|/account/orders?status=open|200|47|kbenali|Karim Benali|k.benali@free.fr|-|orders listed
+2026-01-15T12:30:14.500Z|10.0.3.17|POST|/admin/users/1042/reset-password|500|1203|admin|-|ops@shop.example.com|-|password reset failed for princess@gmail.com, call +44 7700 900123

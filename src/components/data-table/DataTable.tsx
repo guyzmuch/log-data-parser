@@ -12,6 +12,7 @@ import {
 } from "react";
 import { CaretDownIcon, CaretRightIcon, MagnifyingGlassMinusIcon, MagnifyingGlassPlusIcon } from "@phosphor-icons/react";
 import { ShowAsSubRowsButton } from "@/components/data-table/ShowAsSubRowsButton";
+import { useSensitiveColumns } from "@/components/anonymize/useSensitiveColumns";
 import { ColumnHeader } from "@/components/data-table/ColumnHeader";
 import { ValueBadge } from "@/components/data-table/ValueBadge";
 import { useArrayKeyByField } from "@/components/data-table/useArrayKeyByField";
@@ -83,6 +84,8 @@ const EXTRA_ROW_HEIGHT = 68;
 const ARRAY_BAR_HEIGHT = 32;
 const NESTED_ROW_HEIGHT = 28;
 const NESTED_PADDING = 8;
+/** The small "└ real: …" line under an anonymized value (see RealValue). */
+const REAL_LINE_HEIGHT = 16;
 /** Rows rendered above and below the viewport, so fast scrolling doesn't flash blank space. */
 const OVERSCAN_ROWS = 12;
 /** Column widths come from the longest value (in monospace characters), within these limits. Longer values are cut off with "…". */
@@ -166,6 +169,8 @@ function FilterButtons({ fieldKey, value, onDone, className }: { fieldKey: strin
 function DataCell({
   fieldKey,
   value,
+  real,
+  term,
   className,
   title,
   multiLine,
@@ -173,6 +178,10 @@ function DataCell({
 }: {
   fieldKey: string;
   value: string;
+  /** The real value of an anonymized cell, shown under the fake one. Only in a multi-line row (there is room). */
+  real?: string;
+  /** The search term, highlighted in the real value too (the search matches it). */
+  term: string;
   className: string;
   title?: string;
   multiLine: boolean;
@@ -188,6 +197,7 @@ function DataCell({
       onMouseLeave={() => setHovered(false)}
     >
       {multiLine ? <div className="h-6 truncate leading-6">{children}</div> : children}
+      {multiLine && real !== undefined && <RealValue real={real} term={term} />}
       {hovered && (
         <FilterButtons
           fieldKey={fieldKey}
@@ -197,6 +207,22 @@ function DataCell({
         />
       )}
     </TableCell>
+  );
+}
+
+/**
+ * The real value under an anonymized one, small and indented: on screen only, so the fake one can be checked
+ * against it. The export has the fake value alone. The search matches it, so its matches are highlighted too.
+ */
+function RealValue({ real, term, inline }: { real: string; term: string; inline?: boolean }) {
+  return (
+    <div
+      data-real-value="true"
+      title={`Real value: ${real}`}
+      className={cn("truncate font-sans text-[0.6875rem] text-muted-foreground", inline ? "inline pl-2" : "h-4 pl-4 leading-4")}
+    >
+      <span aria-hidden className="font-mono">└ </span>real: <span className="font-mono">{highlightMatches(real, term)}</span>
+    </div>
   );
 }
 
@@ -306,7 +332,9 @@ interface RecordLayout {
   rowCount: number;
 }
 
-function mainRowHeight(lines: number): number {
+/** `withReal`: the row has room for the real values of its anonymized cells, under the first line. */
+function mainRowHeight(lines: number, withReal: boolean): number {
+  if (withReal) return 2 * ITEM_PADDING + Math.max(lines, 1) * ITEM_LINE_HEIGHT + REAL_LINE_HEIGHT;
   return lines <= 1 ? ROW_HEIGHT : 2 * ITEM_PADDING + lines * ITEM_LINE_HEIGHT;
 }
 
@@ -328,6 +356,7 @@ export function DataTable() {
   const selectAllVisible = useAppStore((s) => s.selectAllVisible);
   const deselectAllVisible = useAppStore((s) => s.deselectAllVisible);
   const detectedByField = useDetectedPatterns();
+  const sensitiveByField = useSensitiveColumns();
   const colorFits = useColorFit();
   const uniformColumns = useUniformColumns();
   const arrayKeyByField = useArrayKeyByField();
@@ -337,6 +366,8 @@ export function DataTable() {
 
   const columnOptions = activeProfile?.display.columnOptions;
   const shownKeys = activeProfile?.display.visibleFieldKeys;
+  const anonymizedFields = activeProfile?.display.anonymizedFields;
+  const specs = activeProfile?.display.derivedFieldSelections;
 
   // Which shown columns go where: shown columns flagged "second line" leave the header and the row for a
   // full-width line under it; the columns of a JSON array shown as a nested table leave them for that table.
@@ -363,11 +394,17 @@ export function DataTable() {
       }),
     );
     const tables: ArrayTable[] = [...tableColumns].map(([arrayKey, keys]) => ({ arrayKey, columns: keys }));
-    return { extraKeys, columnKeys, tables, rowsArrays };
-  }, [shownKeys, columnOptions, arrayKeyByField]);
+    // Cells that can hold a fake value: anonymized columns and the columns derived from one. When one is shown,
+    // every row gets the room for a "real" line, so rows keep one height the windowing can count on.
+    const changed = (key: string) =>
+      anonymizedFields?.[key] !== undefined ||
+      (specs ?? []).some((spec) => derivedFieldKey(spec) === key && anonymizedFields?.[spec.sourceFieldKey] !== undefined);
+    const withReal = columnKeys.some(changed);
+    return { extraKeys, columnKeys, tables, rowsArrays, withReal };
+  }, [shownKeys, columnOptions, arrayKeyByField, anonymizedFields, specs]);
 
   const layoutOf = useMemo(() => {
-    const { extraKeys, tables, rowsArrays } = columns;
+    const { extraKeys, tables, rowsArrays, withReal } = columns;
     return (record: ParsedRecord): RecordLayout => {
       const counts = rowsArrays.size > 0 || tables.length > 0 ? arrayItemCounts(record, arrayKeyByField) : undefined;
       let lines = 1;
@@ -377,7 +414,7 @@ export function DataTable() {
         return count > 0 ? [{ table, count, open: expandedArrayTables.has(`${table.arrayKey}\n${record.index}`) }] : [];
       });
       const height =
-        mainRowHeight(lines) +
+        mainRowHeight(lines, withReal) +
         extraKeys.length * EXTRA_ROW_HEIGHT +
         recordTables.reduce((sum, { count, open }) => sum + arrayTableHeight(count, open), 0);
       return { lines, tables: recordTables, height, rowCount: 1 + extraKeys.length + recordTables.length };
@@ -403,7 +440,7 @@ export function DataTable() {
   }
 
   const { visibleFieldKeys, fieldLabels, searchState, derivedFieldSelections, columnWidths } = activeProfile.display;
-  const { extraKeys, columnKeys } = columns;
+  const { extraKeys, columnKeys, withReal } = columns;
   // Matches are highlighted in both search modes: Filter only also hides the records without one.
   const term = searchState?.term ?? "";
   const derivedByKey = new Map(derivedFieldSelections.map((spec) => [derivedFieldKey(spec), spec]));
@@ -498,7 +535,7 @@ export function DataTable() {
 
   /** The cells of one record's main row. */
   function mainCells(record: ParsedRecord, layout: RecordLayout): ReactNode[] {
-    const multiLine = layout.lines > 1;
+    const multiLine = layout.lines > 1 || withReal;
     return columnKeys.map((key) => {
       const field = record.fields.find((f) => f.key === key);
       const cellClass = cn("overflow-hidden px-3 py-0 font-mono text-ellipsis", isDerivedLike(key) && DERIVED_CELL);
@@ -533,6 +570,8 @@ export function DataTable() {
           value={value}
           className={cellClass}
           multiLine={multiLine}
+          real={field?.real}
+          term={term}
           title={!field?.jsonSplit && (value.length > COLUMN_MAX_CH || columnWidths?.[key]) ? value : undefined}
         >
           {textContent(record, key, field)}
@@ -598,6 +637,7 @@ export function DataTable() {
                 <ColumnHeader
                   fieldKey={key}
                   detected={detectedByField[key] ?? []}
+                  sensitive={sensitiveByField[key]}
                   colorFit={colorFits.get(key)}
                   uniform={uniformColumns.get(key)}
                 />
@@ -628,10 +668,10 @@ export function DataTable() {
                   aria-rowindex={firstRowIndex}
                   data-selected={selected}
                   onClick={(event) => handleRowClick(event, record.index)}
-                  style={{ height: mainRowHeight(layout.lines) }}
+                  style={{ height: mainRowHeight(layout.lines, withReal) }}
                   className={cn("cursor-pointer", stripe, hasMore && "border-b-0")}
                 >
-                  <TableCell className={cn("py-0", layout.lines > 1 && "pt-1.5 align-top")}>
+                  <TableCell className={cn("py-0", (layout.lines > 1 || withReal) && "pt-1.5 align-top")}>
                     <div className="flex items-center gap-2 pl-1">
                       <Checkbox
                         checked={selectedRecordIndexes.has(record.index)}
@@ -669,6 +709,7 @@ export function DataTable() {
                         <div className={cn("line-clamp-3 font-mono leading-5 break-words", field?.parseError && "text-destructive")}>
                           <span className="mr-2 font-sans text-xs text-muted-foreground select-none">{labelOf(key)}</span>
                           {field?.parseError ? value : textContent(record, key, field)}
+                          {field?.real !== undefined && <RealValue real={field.real} term={term} inline />}
                         </div>
                       </TableCell>
                     </BodyRow>

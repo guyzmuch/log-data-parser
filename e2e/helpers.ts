@@ -126,7 +126,17 @@ export async function chooseProfile(page: Page, name: string) {
 
 /** Wizard preview: first header/cell is the "#" column, so it's dropped. */
 export async function previewHeaders(page: Page): Promise<string[]> {
-  const headers = await page.getByRole("dialog").locator("table thead th").allTextContents();
+  // The "anonymized" chip isn't part of the column's name.
+  const headers = await page
+    .getByRole("dialog")
+    .locator("table thead th")
+    .evaluateAll((cells) =>
+      cells.map((cell) => {
+        const copy = cell.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll("[data-anonymized-chip]").forEach((chip) => chip.remove());
+        return copy.textContent ?? "";
+      }),
+    );
   return headers.map(norm).slice(1);
 }
 

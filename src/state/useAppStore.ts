@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { buildRecords } from "@/core/anonymization/buildRecords";
+import { createAnonymizer } from "@/core/anonymization/createAnonymizer";
+import type { AnonymizationKind, AnonymizationRules } from "@/core/anonymization/types";
 import type { Dataset, ParsedRecord } from "@/core/dataset/types";
-import { applyDerivedFields } from "@/core/derived-fields/applyDerivedFields";
 import { derivedFieldKey } from "@/core/derived-fields/derivedFieldKey";
 import { discoverJsonKeys } from "@/core/derived-fields/discoverJsonKeys";
 import { discoverKeyValueKeys } from "@/core/derived-fields/discoverKeyValueKeys";
@@ -34,6 +36,9 @@ interface AppState {
   jsonColumns: JsonColumns;
   /** Nested array tables (array mode "table") that are open, as `${arrayKey}\n${recordIndex}`. Session-only. */
   expandedArrayTables: Set<string>;
+  /** The Records as parsed, with their real values and no Derived Fields. Never shown: `records` is built from them. */
+  baseRecords: ParsedRecord[];
+  /** What the table shows and exports: `baseRecords` with Derived Fields, and fake values in anonymized columns. */
   records: ParsedRecord[];
   activeProfile: Profile | null;
   /** Session-only; never persisted to the Profile (see Hidden Record in CONTEXT.md). */
@@ -60,6 +65,8 @@ interface AppState {
    * cancelReplacing() gets back exactly where they were.
    */
   replacing: boolean;
+  /** Whether the "Anonymize columns" dialog is open. */
+  anonymizeDialogOpen: boolean;
 
   openWizard: (target: Profile | "new") => void;
   closeWizard: () => void;
@@ -164,6 +171,16 @@ interface AppState {
   /** Deselects every Record. */
   clearSelection: () => void;
 
+  setAnonymizeDialogOpen: (open: boolean) => void;
+  /**
+   * Sets which columns are anonymized, and how (replacing the previous choice), and rebuilds the Records. Part of
+   * the Profile's display, so saved with "Save view". Filters on a column whose anonymization changed are dropped:
+   * the values they were made from are gone.
+   */
+  setAnonymization: (rules: AnonymizationRules) => void;
+  /** Anonymizes one column (or stops, with null). */
+  setFieldAnonymization: (key: string, kind: AnonymizationKind | null) => void;
+
   /** Adds the default ISO/local-time pair for a Field. Specs it already has are skipped. */
   addDefaultDateDerivedFields: (sourceFieldKey: string) => void;
   /** Adds the date and the time of a Field as two separate columns (UTC), e.g. to filter on the day. Specs it already has are skipped. */
@@ -184,6 +201,14 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set, get) => {
+  // One for the whole session, so a value gets the same fake in every file and after every change of columns.
+  const anonymizer = createAnonymizer();
+
+  /** The Records shown for these parsed ones and this display: Derived Fields added, anonymized columns replaced. */
+  function recordsFor(baseRecords: ParsedRecord[], display: DisplayConfig): ParsedRecord[] {
+    return buildRecords(baseRecords, display.derivedFieldSelections, display.anonymizedFields, anonymizer);
+  }
+
   /** Applies a change to the active Profile's display config (no-op without an active Profile). */
   function updateDisplay(update: (display: DisplayConfig) => DisplayConfig) {
     const profile = get().activeProfile;
@@ -198,7 +223,7 @@ export const useAppStore = create<AppState>((set, get) => {
    */
   /** `hiddenKeys`: keys among the new Derived Fields that are added hidden. */
   function addDerivedFields(specs: DerivedFieldSpec[], hiddenKeys: string[] = []) {
-    const { activeProfile, baseFieldNames, records } = get();
+    const { activeProfile, baseFieldNames, baseRecords } = get();
     if (!activeProfile) return;
 
     const takenKeys = new Set([...baseFieldNames, ...activeProfile.display.derivedFieldSelections.map(derivedFieldKey)]);
@@ -232,18 +257,13 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     }
 
-    set({
-      records: applyDerivedFields(records, derivedFieldSelections),
-      activeProfile: syncActiveView({
-        ...activeProfile,
-        display: {
-          ...activeProfile.display,
-          derivedFieldSelections,
-          fieldOrder,
-          visibleFieldKeys: visibleInOrder(fieldOrder, shown),
-        },
-      }),
-    });
+    const display = {
+      ...activeProfile.display,
+      derivedFieldSelections,
+      fieldOrder,
+      visibleFieldKeys: visibleInOrder(fieldOrder, shown),
+    };
+    set({ records: recordsFor(baseRecords, display), activeProfile: syncActiveView({ ...activeProfile, display }) });
   }
 
   return {
@@ -251,6 +271,7 @@ export const useAppStore = create<AppState>((set, get) => {
     baseFieldNames: [],
     jsonColumns: {},
     expandedArrayTables: new Set(),
+    baseRecords: [],
     records: [],
     activeProfile: null,
     hiddenRecordIndexes: new Set(),
@@ -263,6 +284,7 @@ export const useAppStore = create<AppState>((set, get) => {
     hiddenProfileIds: new Set(),
     wizardTarget: null,
     replacing: false,
+    anonymizeDialogOpen: false,
 
     openWizard: (target) => set({ wizardTarget: target }),
     closeWizard: () => set({ wizardTarget: null }),
@@ -278,6 +300,7 @@ export const useAppStore = create<AppState>((set, get) => {
         baseFieldNames: [],
         jsonColumns: {},
         expandedArrayTables: new Set(),
+        baseRecords: [],
         records: [],
         hiddenRecordIndexes: new Set(),
         recordComments: new Map(),
@@ -314,7 +337,8 @@ export const useAppStore = create<AppState>((set, get) => {
         baseFieldNames,
         jsonColumns,
         expandedArrayTables: new Set(),
-        records: applyDerivedFields(baseRecords, display.derivedFieldSelections),
+        baseRecords,
+        records: recordsFor(baseRecords, display),
         // Comments survive a profile switch (same Dataset); only those on Records the new parse lacks go.
         recordComments: new Map([...get().recordComments].filter(([index]) => parsedIndexes.has(index))),
         // Filters survive a profile switch on the same Dataset, except those on columns the new parse and display lack.
@@ -584,6 +608,30 @@ export const useAppStore = create<AppState>((set, get) => {
 
     clearSelection: () => {
       set({ selectedRecordIndexes: new Set(), selectionAnchorIndex: null });
+    },
+
+    setAnonymizeDialogOpen: (open) => set({ anonymizeDialogOpen: open }),
+
+    setAnonymization: (rules) => {
+      const { activeProfile, baseRecords, fieldFilters } = get();
+      if (!activeProfile) return;
+      const previous = activeProfile.display.anonymizedFields ?? {};
+      const display = { ...activeProfile.display };
+      delete display.anonymizedFields;
+      if (Object.keys(rules).length > 0) display.anonymizedFields = { ...rules };
+
+      set({
+        activeProfile: syncActiveView({ ...activeProfile, display }),
+        records: recordsFor(baseRecords, display),
+        fieldFilters: fieldFilters.filter((filter) => previous[filter.key] === rules[filter.key]),
+      });
+    },
+
+    setFieldAnonymization: (key, kind) => {
+      const rules = { ...get().activeProfile?.display.anonymizedFields };
+      if (kind) rules[key] = kind;
+      else delete rules[key];
+      get().setAnonymization(rules);
     },
 
     addDefaultDateDerivedFields: (sourceFieldKey) => {

@@ -710,3 +710,47 @@ describe("views", () => {
     expect(shown()).toEqual(["id", "payload", "when"]);
   });
 });
+
+describe("anonymization", () => {
+  const value = (index: number, key: string) => state().records[index].fields.find((f) => f.key === key)?.value;
+
+  it("replaces a column's values, the same value the same way, and puts them back when stopped", () => {
+    load(RAW.replace("bob", "alice"));
+    state().addJsonKeyDerivedFields("payload");
+    state().setFieldAnonymization("payload.user", "first-name");
+
+    expect(state().activeProfile!.display.anonymizedFields).toEqual({ "payload.user": "first-name" });
+    expect(value(0, "payload.user")).not.toBe("alice");
+    expect(value(1, "payload.user")).toBe(value(0, "payload.user"));
+    expect(value(2, "payload.user")).not.toBe("carol");
+
+    state().setFieldAnonymization("payload.user", null);
+    expect(state().activeProfile!.display.anonymizedFields).toBeUndefined();
+    expect(value(0, "payload.user")).toBe("alice");
+  });
+
+  it("derives new columns from the fake values of an anonymized source", () => {
+    load();
+    state().setFieldAnonymization("payload", "redact");
+    state().addJsonKeyDerivedFields("payload");
+    expect(value(0, "payload")).toBe("[redacted]");
+    expect(state().records[0].fields.some((f) => f.key === "payload.user")).toBe(false);
+  });
+
+  it("keeps the fakes across a profile re-apply, and saves the choice with the view", () => {
+    load();
+    state().setFieldAnonymization("id", "scramble");
+    const fake = value(0, "id");
+    state().saveCurrentView();
+    state().applyProfile(listProfiles()[0]);
+    expect(value(0, "id")).toBe(fake);
+  });
+
+  it("drops the filters of a column whose anonymization changed", () => {
+    load();
+    state().addFieldFilter("id", "1", false);
+    state().addFieldFilter("when", "1768480200", false);
+    state().setFieldAnonymization("id", "scramble");
+    expect(state().fieldFilters.map((f) => f.key)).toEqual(["when"]);
+  });
+});

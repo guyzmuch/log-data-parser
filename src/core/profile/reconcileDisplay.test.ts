@@ -7,6 +7,15 @@ function display(overrides: Partial<DisplayConfig> = {}): DisplayConfig {
 }
 
 describe("reconcileDisplay", () => {
+  it("drops the anonymization of columns the Dataset doesn't have, Derived Fields included", () => {
+    const config = display({
+      derivedFieldSelections: [{ kind: "unescape" as const, sourceFieldKey: "a" }],
+      anonymizedFields: { a: "email", "a (unescaped)": "text", gone: "ip" },
+    });
+    expect(reconcileDisplay(config, ["a", "b"]).anonymizedFields).toEqual({ a: "email", "a (unescaped)": "text" });
+    expect(reconcileDisplay(config, ["b"]).anonymizedFields).toBeUndefined();
+  });
+
   it("makes everything visible when nothing is set yet (e.g. a built-in template)", () => {
     expect(reconcileDisplay(display(), ["a", "b"]).visibleFieldKeys).toEqual(["a", "b"]);
   });

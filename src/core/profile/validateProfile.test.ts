@@ -16,6 +16,13 @@ function validProfile() {
 }
 
 describe("normalizeProfile", () => {
+  it("keeps anonymized columns of a known kind, and drops the others", () => {
+    const profile = validProfile();
+    const raw = { ...profile, display: { ...profile.display, anonymizedFields: { a: "email", b: "tattoo", c: 3 } } };
+    expect(normalizeProfile(raw)!.display.anonymizedFields).toEqual({ a: "email" });
+    expect(normalizeProfile(profile)!.display.anonymizedFields).toBeUndefined();
+  });
+
   it("accepts a genuine Profile unchanged", () => {
     const profile = validProfile();
     expect(normalizeProfile(profile)).toEqual(profile);

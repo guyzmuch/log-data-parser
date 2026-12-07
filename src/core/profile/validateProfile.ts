@@ -1,3 +1,4 @@
+import { isAnonymizationKind, type AnonymizationRules } from "@/core/anonymization/types";
 import { isDerivedFieldSpec } from "@/core/derived-fields/isDerivedFieldSpec";
 import { DELIMITER_CANDIDATES } from "@/core/parsing/delimiter";
 import { normalizeColumnOptions } from "@/core/profile/columnOptions";
@@ -56,6 +57,14 @@ function normalizeDisplay(value: unknown): DisplayConfig | undefined {
     }
   }
 
+  // An unknown kind (from a newer version) is dropped: that column then shows its real values.
+  const anonymizedFields: AnonymizationRules = {};
+  if (typeof v.anonymizedFields === "object" && v.anonymizedFields !== null) {
+    for (const [key, kind] of Object.entries(v.anonymizedFields)) {
+      if (isAnonymizationKind(kind)) anonymizedFields[key] = kind;
+    }
+  }
+
   const searchState = normalizeSearchState(v.searchState);
   // `secondLineKeys` is what second-line columns were stored as before columnOptions existed.
   const columnOptions = normalizeColumnOptions(v.columnOptions, v.secondLineKeys);
@@ -68,6 +77,7 @@ function normalizeDisplay(value: unknown): DisplayConfig | undefined {
     fieldLabels,
     // Unknown/legacy kinds are dropped rather than rejecting the whole Profile.
     derivedFieldSelections: Array.isArray(v.derivedFieldSelections) ? v.derivedFieldSelections.filter(isDerivedFieldSpec) : [],
+    ...(Object.keys(anonymizedFields).length > 0 ? { anonymizedFields } : {}),
     ...(searchState ? { searchState } : {}),
   };
 }

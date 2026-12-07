@@ -42,4 +42,18 @@ describe("matchesSearch", () => {
   it("returns false when nothing matches", () => {
     expect(matchesSearch(record(), ["name", "role"], "zzz")).toBe(false);
   });
+
+  it("matches an anonymized cell on its real value too, but not a hidden column's", () => {
+    const anonymized: ParsedRecord = {
+      index: 0,
+      raw: "",
+      fields: [
+        { key: "email", value: "anonyme_1@mail.com", real: "john@acme.com" },
+        { key: "name", value: "anonyme 1", real: "John Doe" },
+      ],
+    };
+    expect(matchesSearch(anonymized, ["email"], "JOHN@acme")).toBe(true);
+    expect(matchesSearch(anonymized, ["email"], "anonyme_1")).toBe(true);
+    expect(matchesSearch(anonymized, ["email"], "John Doe")).toBe(false);
+  });
 });

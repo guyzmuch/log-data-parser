@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { CheckIcon, InfoIcon } from "@phosphor-icons/react";
+import { AnonymizationKindSelect } from "@/components/anonymize/AnonymizationKindSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -15,6 +16,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { buildRecords } from "@/core/anonymization/buildRecords";
+import { createAnonymizer } from "@/core/anonymization/createAnonymizer";
+import { detectSensitiveColumn } from "@/core/anonymization/detectSensitiveColumn";
+import type { AnonymizationKind, AnonymizationRules } from "@/core/anonymization/types";
 import { buildParsingPreview } from "@/core/parsing/buildParsingPreview";
 import { buildWizardSample, sampleWithFirst } from "@/core/parsing/buildWizardSample";
 import { findEmbeddedJson } from "@/core/json/findEmbeddedJson";
@@ -202,6 +207,43 @@ function WizardForm({ onOpenChange, datasetRawText, datasetName, initialProfile,
   // JSON is parsed when the profile is applied to the table.
   const config = jsonFieldKeys.length > 0 ? { ...preview.config, jsonFieldKeys } : preview.config;
 
+  // Columns that look like personal data, and how to anonymize them.
+  const sensitive = useMemo(() => {
+    const detected: Record<string, AnonymizationKind> = {};
+    for (const key of preview.parsed.fieldNames) {
+      const values = preview.parsed.records.flatMap((record) => record.fields.filter((f) => f.key === key).map((f) => f.value));
+      const kind = detectSensitiveColumn(key, values);
+      if (kind) detected[key] = kind;
+    }
+    return detected;
+  }, [preview]);
+
+  // What the user ticked, unticked (null) or changed. Any other column is as the edited Profile had it, or not
+  // anonymized: detection only tags a column ("detected"), it never ticks it.
+  const [anonymizeChoices, setAnonymizeChoices] = useState<Record<string, AnonymizationKind | null>>({});
+  const anonymizedFields = useMemo(() => {
+    const rules: AnonymizationRules = {};
+    for (const key of preview.parsed.fieldNames) {
+      const kind =
+        key in anonymizeChoices ? anonymizeChoices[key] : initialProfile?.display.anonymizedFields?.[key];
+      if (kind) rules[key] = kind;
+    }
+    return rules;
+  }, [preview, anonymizeChoices, initialProfile]);
+  // Its own anonymizer: the preview's fakes mean nothing outside it. Built like the table's, so a row's name and
+  // email come from one fake person here too.
+  const previewAnonymizer = useMemo(() => createAnonymizer(), []);
+  const previewRecords = useMemo(
+    () => buildRecords(preview.parsed.records, [], anonymizedFields, previewAnonymizer),
+    [preview, anonymizedFields, previewAnonymizer],
+  );
+
+  // Detected columns first, so they're found at once among many; the others keep their order.
+  const detectedFirst = (detected: (key: string) => boolean) => [
+    ...preview.parsed.fieldNames.filter(detected),
+    ...preview.parsed.fieldNames.filter((key) => !detected(key)),
+  ];
+
   function handleSave() {
     // Field names for the saved display config come from parsing the real,
     // full Dataset with the chosen config — not from preview.parsed, which
@@ -218,6 +260,14 @@ function WizardForm({ onOpenChange, datasetRawText, datasetName, initialProfile,
           realFieldNames,
           jsonColumns,
         );
+    // The split columns get what was chosen here; Derived Fields keep theirs. Columns that no longer exist are
+    // dropped by reconcileDisplay when the profile is applied.
+    const anonymized: AnonymizationRules = { ...display.anonymizedFields };
+    for (const key of preview.parsed.fieldNames) delete anonymized[key];
+    Object.assign(anonymized, anonymizedFields);
+    delete display.anonymizedFields;
+    if (Object.keys(anonymized).length > 0) display.anonymizedFields = anonymized;
+
     const profile: Profile =
       initialProfile && !editingBuiltIn
         ? { ...initialProfile, name, parsing: config, display, updatedAt: new Date().toISOString() }
@@ -307,7 +357,7 @@ function WizardForm({ onOpenChange, datasetRawText, datasetName, initialProfile,
                 <InfoIcon aria-hidden className="size-3.5" />
               </span>
               <div className="grid max-h-48 gap-1 overflow-y-auto">
-                {preview.parsed.fieldNames.map((key) => (
+                {detectedFirst((key) => jsonDetected.has(key)).map((key) => (
                   <label key={key} className="flex cursor-pointer items-center gap-2 py-0.5">
                     <Checkbox
                       checked={jsonFieldKeys.includes(key)}
@@ -321,6 +371,50 @@ function WizardForm({ onOpenChange, datasetRawText, datasetName, initialProfile,
                       </span>
                     )}
                   </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {preview.parsed.fieldNames.length > 0 && (
+            <div className="grid gap-1.5">
+              <span
+                title="Replaces the values of these columns with fake ones (consistent: the same value always gets the same fake, and a row's name, username and email come from the same fake person), in the table and in exports. Columns that look like personal data are marked “detected”. More columns, JSON ones included, can be anonymized from the table."
+                className="flex w-fit cursor-help items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase"
+              >
+                Anonymize
+                <InfoIcon aria-hidden className="size-3.5" />
+              </span>
+              <div className="grid max-h-64 gap-1 overflow-y-auto">
+                {detectedFirst((key) => sensitive[key] !== undefined).map((key) => (
+                  <div key={key} className="flex min-h-7 items-center gap-2">
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5">
+                      <Checkbox
+                        checked={anonymizedFields[key] !== undefined}
+                        onCheckedChange={(value) =>
+                          setAnonymizeChoices((choices) => ({
+                            ...choices,
+                            [key]: value === true ? (sensitive[key] ?? "scramble") : null,
+                          }))
+                        }
+                        aria-label={`Anonymize ${key}`}
+                      />
+                      <span className="min-w-0 truncate font-mono text-[0.8125rem]">{key}</span>
+                      {sensitive[key] && (
+                        <span className="ml-auto border border-border bg-background px-1 text-[0.6875rem] font-medium text-muted-foreground">
+                          detected
+                        </span>
+                      )}
+                    </label>
+                    {anonymizedFields[key] && (
+                      <AnonymizationKindSelect
+                        label={`How to anonymize ${key}`}
+                        value={anonymizedFields[key]}
+                        onChange={(kind) => setAnonymizeChoices((choices) => ({ ...choices, [key]: kind }))}
+                        className="w-28"
+                      />
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
@@ -357,16 +451,22 @@ function WizardForm({ onOpenChange, datasetRawText, datasetName, initialProfile,
                           JSON
                         </span>
                       )}
+                      {anonymizedFields[key] && (
+                        <span data-anonymized-chip className="ml-1.5 border border-primary bg-accent px-1 font-sans text-[0.625rem] font-medium tracking-wide text-accent-foreground uppercase">
+                          anonymized
+                        </span>
+                      )}
                     </TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {preview.parsed.records.map((record, i) => (
+                {previewRecords.map((record, i) => (
                   <TableRow key={record.index}>
                     <TableCell className="text-right text-xs text-muted-foreground tabular-nums">{i + 1}</TableCell>
                     {preview.parsed.fieldNames.map((key) => {
-                      const value = record.fields.find((f) => f.key === key)?.value ?? "";
+                      const field = record.fields.find((f) => f.key === key);
+                      const value = field?.value ?? "";
                       return (
                         <TableCell
                           key={key}
@@ -375,6 +475,11 @@ function WizardForm({ onOpenChange, datasetRawText, datasetName, initialProfile,
                           className="truncate px-3 font-mono"
                         >
                           {value}
+                          {field?.real !== undefined && (
+                            <span data-real-value="true" className="block truncate pl-4 font-sans text-[0.6875rem] text-muted-foreground">
+                              <span aria-hidden className="font-mono">└ </span>real: <span className="font-mono">{field.real}</span>
+                            </span>
+                          )}
                         </TableCell>
                       );
                     })}

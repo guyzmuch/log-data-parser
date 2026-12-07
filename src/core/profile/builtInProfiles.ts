@@ -193,6 +193,33 @@ export const BUILT_IN_PROFILES: Profile[] = [
     createdAt: FIXED_TIMESTAMP,
     updatedAt: FIXED_TIMESTAMP,
   },
+  {
+    id: `${BUILT_IN_ID_PREFIX}customer-access-log-anonymized`,
+    name: "Customer access log — anonymized (built-in)",
+    parsing: {
+      kind: "delimiter",
+      delimiter: "|",
+      hasHeaderRow: true,
+      stripQuotes: false,
+      trimBoundaryPartials: false,
+      expectedFieldCount: 0,
+    },
+    display: {
+      ...emptyDisplay(),
+      // Every column with personal data in public/samples/customer-access-log.log; the others keep their values.
+      anonymizedFields: {
+        client_ip: "ip",
+        url: "text",
+        username: "username",
+        full_name: "full-name",
+        email: "email",
+        phone: "phone",
+        message: "text",
+      },
+    },
+    createdAt: FIXED_TIMESTAMP,
+    updatedAt: FIXED_TIMESTAMP,
+  },
 ];
 
 export function isBuiltInProfile(profile: Profile): boolean {

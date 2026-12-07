@@ -9,6 +9,7 @@ import {
   BrowserIcon,
   CalendarBlankIcon,
   ClockIcon,
+  DetectiveIcon,
   DotsThreeVerticalIcon,
   EyeSlashIcon,
   GlobeIcon,
@@ -17,6 +18,7 @@ import {
   PencilSimpleIcon,
   TreeStructureIcon,
 } from "@phosphor-icons/react";
+import { ANONYMIZATION_LABELS, type AnonymizationKind } from "@/core/anonymization/types";
 import { ARRAY_MODE_LABELS } from "@/components/data-table/ShowAsSubRowsButton";
 import { useArrayKeyByField } from "@/components/data-table/useArrayKeyByField";
 import { PATTERN_LABELS } from "@/components/data-table/useDetectedPatterns";
@@ -99,10 +101,12 @@ interface ColumnHeaderProps {
   colorFit?: ColorFit;
   /** Set when every value of the column is blank, or the same. */
   uniform?: UniformColumn;
+  /** How the column should probably be anonymized, when it looks like personal data. */
+  sensitive?: AnonymizationKind;
 }
 
 /** A column's title cell: its name, what was detected in it, and a menu with everything you can do to the column. */
-export function ColumnHeader({ fieldKey, detected, colorFit, uniform }: ColumnHeaderProps) {
+export function ColumnHeader({ fieldKey, detected, colorFit, uniform, sensitive }: ColumnHeaderProps) {
   const activeProfile = useAppStore((s) => s.activeProfile);
   const toggleFieldVisibility = useAppStore((s) => s.toggleFieldVisibility);
   const toggleColumnOption = useAppStore((s) => s.toggleColumnOption);
@@ -117,6 +121,8 @@ export function ColumnHeader({ fieldKey, detected, colorFit, uniform }: ColumnHe
   const addUserAgentDerivedFields = useAppStore((s) => s.addUserAgentDerivedFields);
   const setJsonParsing = useAppStore((s) => s.setJsonParsing);
   const setArrayMode = useAppStore((s) => s.setArrayMode);
+  const setFieldAnonymization = useAppStore((s) => s.setFieldAnonymization);
+  const setAnonymizeDialogOpen = useAppStore((s) => s.setAnonymizeDialogOpen);
   const jsonInfo = useAppStore((s) => s.jsonColumns[fieldKey]);
   const arrayKeyByField = useArrayKeyByField();
 
@@ -158,6 +164,8 @@ export function ColumnHeader({ fieldKey, detected, colorFit, uniform }: ColumnHe
 
   // Color-coding suits a column with a handful of different values; with more than there are colors it is switched off
   // (but a column that already has it on can always be turned back off).
+  const anonymized = activeProfile.display.anonymizedFields?.[fieldKey];
+
   const colorOn = hasColumnOption(activeProfile.display.columnOptions, fieldKey, "colorCode");
   const colorSuggested = colorFit?.status === "good" && !colorOn;
   const colorBlocked = colorFit?.status === "too-many" && !colorOn;
@@ -182,6 +190,25 @@ export function ColumnHeader({ fieldKey, detected, colorFit, uniform }: ColumnHe
         ) : (
           <span data-testid="column-label" data-label={label} title={label} className="min-w-0 truncate font-mono text-[0.8125rem] font-semibold">
             {label}
+          </span>
+        )}
+        {!renaming && anonymized && (
+          <span
+            data-testid="anonymized-hint"
+            title={`Anonymized (${ANONYMIZATION_LABELS[anonymized].toLowerCase()}): these are fake values, in the table and in exports`}
+            className="flex items-center gap-0.5 border border-primary bg-accent px-1 text-[0.625rem] font-medium tracking-wide whitespace-nowrap text-accent-foreground uppercase"
+          >
+            <DetectiveIcon aria-hidden className="size-3" />
+            anonymized
+          </span>
+        )}
+        {!renaming && !anonymized && sensitive && (
+          <span
+            data-testid="sensitive-hint"
+            title={`Looks like personal data (${ANONYMIZATION_LABELS[sensitive].toLowerCase()}): anonymize it from the column menu`}
+            className="border border-border bg-background px-1 text-[0.625rem] font-medium tracking-wide whitespace-nowrap text-muted-foreground uppercase"
+          >
+            personal data
           </span>
         )}
         {!renaming && uniform && (
@@ -271,6 +298,27 @@ export function ColumnHeader({ fieldKey, detected, colorFit, uniform }: ColumnHe
                 {colorSuggested && detectedTag}
               </DropdownMenuItem>
             )}
+
+            <DropdownMenuSeparator />
+            {anonymized ? (
+              <DropdownMenuItem onClick={() => setFieldAnonymization(fieldKey, null)}>
+                <DetectiveIcon />
+                Stop anonymizing
+                <span className="ml-auto text-xs text-muted-foreground">{ANONYMIZATION_LABELS[anonymized]}</span>
+              </DropdownMenuItem>
+            ) : (
+              sensitive && (
+                <DropdownMenuItem className={suggest} onClick={() => setFieldAnonymization(fieldKey, sensitive)}>
+                  <DetectiveIcon />
+                  <span className="whitespace-nowrap">Anonymize as {ANONYMIZATION_LABELS[sensitive].toLowerCase()}</span>
+                  {detectedTag}
+                </DropdownMenuItem>
+              )
+            )}
+            <DropdownMenuItem onClick={() => setAnonymizeDialogOpen(true)}>
+              {!anonymized && !sensitive ? <DetectiveIcon /> : <span className="size-4" />}
+              Anonymize columns…
+            </DropdownMenuItem>
 
             {derivedSpec?.kind === "date" && (
               <>

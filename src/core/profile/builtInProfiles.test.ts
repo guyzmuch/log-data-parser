@@ -64,6 +64,17 @@ describe("BUILT_IN_PROFILES", () => {
     });
   });
 
+  describe("customer-access-log-anonymized", () => {
+    it("parses public/samples/customer-access-log.log, and anonymizes columns it really has", () => {
+      const profile = findBuiltIn("builtin:customer-access-log-anonymized");
+      const { fieldNames, records } = parseDataset(readSample("customer-access-log.log"), profile.parsing);
+
+      expect(records).toHaveLength(12);
+      expect(records.every((record) => record.fields.length === fieldNames.length)).toBe(true);
+      for (const key of Object.keys(profile.display.anonymizedFields!)) expect(fieldNames).toContain(key);
+    });
+  });
+
   describe("aws-alb-access-log (approximate)", () => {
     it("parses public/samples/aws-alb-access-log.log, one Record per line", () => {
       const profile = findBuiltIn("builtin:aws-alb-access-log");
